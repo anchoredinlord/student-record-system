@@ -18,11 +18,18 @@ const GRADE_COLORS = {
 }
 
 export default function AdminDashboard() {
-  const semesterId = 1 // In production, fetch current semester
+  // Fetch the current semester dynamically instead of hardcoding id=1
+  const { data: semesters = [] } = useQuery({
+    queryKey: ['semesters'],
+    queryFn: () => api.get('/semesters').then(r => r.data.data),
+  })
+  const currentSemester = semesters.find(s => s.is_current) || semesters[0]
+  const semesterId = currentSemester?.id
 
   const { data: analytics, isLoading } = useQuery({
     queryKey: ['analytics', semesterId],
     queryFn: () => api.get(`/reports/analytics?semesterId=${semesterId}`).then(r => r.data.data),
+    enabled: !!semesterId,
   })
 
   const { data: subjects } = useQuery({
@@ -88,7 +95,11 @@ export default function AdminDashboard() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-slate-800">Dashboard</h1>
-        <p className="text-slate-500 text-sm mt-1">Academic Year 2025/2026 — Semester I</p>
+        <p className="text-slate-500 text-sm mt-1">
+          {currentSemester
+            ? `${currentSemester.year_label} — Semester ${currentSemester.semester_number}`
+            : 'Loading…'}
+        </p>
       </div>
 
       {/* Stat Cards */}

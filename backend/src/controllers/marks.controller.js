@@ -82,15 +82,13 @@ exports.getByStudent = async (req, res, next) => {
 };
 
 /**
- * POST /api/marks  — subject teacher enters a mark
+ * POST /api/marks  — subject teacher enters or updates a mark (upsert)
  */
 exports.create = async (req, res, next) => {
   try {
     const { studentId, subjectId, semesterId, classId, score } = req.body;
 
     // Subject teachers: verify they are assigned to this subject+class+semester
-    // Homeroom teachers: can enter marks for any subject in their class (they compile results)
-    // Admin: unrestricted
     if (req.user.role === 'subject_teacher') {
       const { rows: teacher } = await query(
         'SELECT id FROM teachers WHERE user_id = $1', [req.user.id]
@@ -105,10 +103,18 @@ exports.create = async (req, res, next) => {
       if (!assigned.length) return forbidden(res, 'You are not assigned to this subject/class');
     }
 
+    // Use upsert — if mark already exists for this student+subject+semester, update it
+    // This prevents 409 Conflict errors when a teacher re-saves a mark
     const { rows } = await query(
       `INSERT INTO marks (student_id, subject_id, semester_id, class_id, score, entered_by)
        VALUES ($1, $2, $3, $4, $5,
          (SELECT id FROM teachers WHERE user_id = $6))
+       ON CONFLICT (student_id, subject_id, semester_id)
+       DO UPDATE SET
+         score      = EXCLUDED.score,
+         class_id   = EXCLUDED.class_id,
+         entered_by = EXCLUDED.entered_by,
+         updated_at = NOW()
        RETURNING *`,
       [studentId, subjectId, semesterId, classId, score, req.user.id]
     );

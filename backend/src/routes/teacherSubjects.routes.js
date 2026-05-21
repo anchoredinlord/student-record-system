@@ -39,14 +39,30 @@ router.post('/',
 /**
  * GET /api/teacher-subjects?teacherId=
  * List all subject assignments for a teacher.
+ * Teachers can fetch their OWN assignments. Admin/homeroom can fetch any.
  */
 router.get('/',
-  authorize('admin', 'homeroom_teacher'),
   async (req, res, next) => {
     try {
       const { teacherId } = req.query
+
+      // A subject/homeroom teacher fetching their own assignments
+      // We resolve their teacher record from their user id
+      let resolvedTeacherId = teacherId || null
+
+      if (!resolvedTeacherId && (req.user.role === 'subject_teacher' || req.user.role === 'homeroom_teacher')) {
+        const { rows: tr } = await db(
+          'SELECT id FROM teachers WHERE user_id = $1', [req.user.id]
+        )
+        if (tr.length) resolvedTeacherId = tr[0].id
+      }
+
       const { rows } = await db(
         `SELECT ts.id,
+                ts.teacher_id,
+                ts.subject_id,
+                ts.class_id,
+                ts.semester_id,
                 sub.name AS subject, sub.code,
                 c.grade, c.section,
                 sem.semester_number, ay.year_label,
@@ -60,7 +76,7 @@ router.get('/',
          JOIN users u       ON u.id = t.user_id
          WHERE ($1::int IS NULL OR ts.teacher_id = $1)
          ORDER BY ay.year_label DESC, sem.semester_number, sub.name`,
-        [teacherId || null]
+        [resolvedTeacherId]
       )
       return success(res, rows)
     } catch (err) { next(err) }

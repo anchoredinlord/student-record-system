@@ -104,6 +104,7 @@ CREATE TABLE classes (
 -- ============================================================
 -- SUBJECTS TABLE
 -- Scalable: new subjects can be added without schema changes.
+-- category: 'Natural Science' | 'Social Science'
 -- ============================================================
 CREATE TABLE subjects (
     id            SERIAL PRIMARY KEY,
@@ -111,6 +112,8 @@ CREATE TABLE subjects (
     code          VARCHAR(20) UNIQUE NOT NULL,
     max_mark      SMALLINT NOT NULL DEFAULT 100,
     pass_mark     SMALLINT NOT NULL DEFAULT 50,
+    category      VARCHAR(30) NOT NULL DEFAULT 'Natural Science'
+                  CHECK (category IN ('Natural Science', 'Social Science')),
     department_id INT REFERENCES departments(id) ON DELETE SET NULL,
     created_at    TIMESTAMPTZ DEFAULT NOW()
 );
@@ -226,3 +229,24 @@ CREATE INDEX idx_report_semester  ON report_cards(semester_id);
 CREATE INDEX idx_users_email      ON users(email);
 CREATE INDEX idx_audit_user       ON audit_logs(user_id);
 CREATE INDEX idx_audit_created    ON audit_logs(created_at);
+
+-- ============================================================
+-- MIGRATIONS — run these on existing databases that were
+-- created before the category column was added to subjects.
+-- Safe to run multiple times (IF NOT EXISTS / ON CONFLICT).
+-- ============================================================
+
+-- Add category column to subjects (if upgrading from older schema)
+ALTER TABLE subjects
+    ADD COLUMN IF NOT EXISTS category VARCHAR(30)
+    NOT NULL DEFAULT 'Natural Science'
+    CHECK (category IN ('Natural Science', 'Social Science'));
+
+-- Set correct categories for all existing subjects
+UPDATE subjects
+SET category = CASE
+    WHEN name IN ('Mathematics', 'Physics', 'Chemistry', 'Biology')
+        THEN 'Natural Science'
+    ELSE 'Social Science'
+END
+WHERE category = 'Natural Science';  -- only update rows still at default

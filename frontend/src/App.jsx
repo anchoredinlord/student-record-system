@@ -9,8 +9,9 @@ import TeachersPage   from './pages/admin/TeachersPage'
 import ClassesPage    from './pages/admin/ClassesPage'
 import SubjectsPage   from './pages/admin/SubjectsPage'
 import ReportsPage    from './pages/admin/ReportsPage'
-import TeacherDashboard from './pages/teacher/Dashboard'
-import MarksEntryPage   from './pages/teacher/MarksEntryPage'
+import TeacherDashboard  from './pages/teacher/Dashboard'
+import MarksEntryPage    from './pages/teacher/MarksEntryPage'
+import ClassReportPage   from './pages/teacher/ClassReportPage'
 import StudentDashboard from './pages/student/Dashboard'
 import MyResultPage     from './pages/student/MyResultPage'
 import AppLayout        from './components/layout/AppLayout'
@@ -59,8 +60,9 @@ export default function App() {
               <AppLayout role="teacher" />
             </RequireAuth>
           }>
-            <Route path="dashboard"   element={<TeacherDashboard />} />
-            <Route path="marks-entry" element={<MarksEntryPage />} />
+            <Route path="dashboard"    element={<TeacherDashboard />} />
+            <Route path="marks-entry"  element={<MarksEntryPage />} />
+            <Route path="class-report" element={<ClassReportPage />} />
           </Route>
 
           {/* Student */}

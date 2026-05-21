@@ -66,7 +66,7 @@ exports.generate = async (req, res, next) => {
 
 /**
  * GET /api/reports/class/:classId?semesterId=
- * Full class roster — the table shown in the guideline sample.
+ * Full class roster — dynamic subjects, works for any class/grade.
  */
 exports.getClassReport = async (req, res, next) => {
   try {
@@ -87,35 +87,86 @@ exports.getClassReport = async (req, res, next) => {
       [classId, semesterId]
     );
 
-    // Student rows with pivoted subject scores
-    const { rows: students } = await query(
-      `SELECT
-         u.full_name AS student_name,
-         s.gender,
-         s.student_id,
-         MAX(CASE WHEN sub.code = 'MATH' THEN m.score END) AS maths,
-         MAX(CASE WHEN sub.code = 'ENG'  THEN m.score END) AS english,
-         MAX(CASE WHEN sub.code = 'BIO'  THEN m.score END) AS biology,
-         MAX(CASE WHEN sub.code = 'CHEM' THEN m.score END) AS chemistry,
-         MAX(CASE WHEN sub.code = 'PHY'  THEN m.score END) AS physics,
-         rc.total_score   AS total,
-         rc.average_score AS average,
-         rc.rank,
-         rc.status,
-         rc.is_published
+    // Step 1: Get the subjects that actually have marks for this class/semester
+    // Order by subject id (insertion order) — more natural than alphabetical for reports
+    const { rows: subjectList } = await query(
+      `SELECT DISTINCT sub.id, sub.name, sub.code, sub.pass_mark
        FROM marks m
-       JOIN students s    ON s.id = m.student_id
-       JOIN users u       ON u.id = s.user_id
-       JOIN subjects sub  ON sub.id = m.subject_id
-       JOIN report_cards rc ON rc.student_id = m.student_id AND rc.semester_id = m.semester_id
+       JOIN subjects sub ON sub.id = m.subject_id
        WHERE m.class_id = $1 AND m.semester_id = $2
-       GROUP BY u.full_name, s.gender, s.student_id, rc.total_score,
-                rc.average_score, rc.rank, rc.status, rc.is_published
-       ORDER BY rc.rank`,
+       ORDER BY sub.id`,
       [classId, semesterId]
     );
 
-    return success(res, { classInfo: classInfo[0], students });
+    // Step 2: Get per-student per-subject scores as rows (not pivoted)
+    // Frontend will pivot dynamically using the subject list
+    const { rows: markRows } = await query(
+      `SELECT
+         s.id          AS student_db_id,
+         u.full_name   AS student_name,
+         s.gender,
+         s.student_id,
+         sub.id        AS subject_id,
+         sub.code      AS subject_code,
+         sub.name      AS subject_name,
+         sub.pass_mark,
+         m.score,
+         m.submitted,
+         CASE WHEN m.score >= sub.pass_mark THEN 'PASS' ELSE 'FAIL' END AS subject_status
+       FROM marks m
+       JOIN students s   ON s.id = m.student_id
+       JOIN users u      ON u.id = s.user_id
+       JOIN subjects sub ON sub.id = m.subject_id
+       WHERE m.class_id = $1 AND m.semester_id = $2
+       ORDER BY u.full_name, sub.name`,
+      [classId, semesterId]
+    );
+
+    // Step 3: Get report card summaries (total, avg, rank, status)
+    const { rows: summaries } = await query(
+      `SELECT
+         rc.student_id,
+         rc.total_score,
+         rc.average_score,
+         rc.rank,
+         rc.status,
+         rc.is_published,
+         rc.published_at
+       FROM report_cards rc
+       WHERE rc.class_id = $1 AND rc.semester_id = $2`,
+      [classId, semesterId]
+    );
+
+    // Step 4: Build student objects with subject scores as a map
+    // Key summaryMap by the integer student DB id to avoid collision with student_id string
+    const summaryMap = Object.fromEntries(summaries.map(r => [r.student_id, r]));
+    const studentMap = {};
+
+    for (const row of markRows) {
+      if (!studentMap[row.student_db_id]) {
+        const summary = summaryMap[row.student_db_id] || {};
+        studentMap[row.student_db_id] = {
+          // Spread summary first, then override with correct display fields
+          ...summary,
+          student_db_id: row.student_db_id,
+          student_name:  row.student_name,
+          gender:        row.gender,
+          // student_id here is the STRING code e.g. "ABC010/26" — must come AFTER spread
+          // because summary.student_id is the INTEGER FK (10) which would overwrite it
+          student_id:    row.student_id,
+          subjects:      {},
+          subject_statuses: {},
+        };
+      }
+      studentMap[row.student_db_id].subjects[row.subject_code]         = row.score;
+      studentMap[row.student_db_id].subject_statuses[row.subject_code] = row.subject_status;
+    }
+
+    const students = Object.values(studentMap).sort(
+      (a, b) => (a.rank ?? 9999) - (b.rank ?? 9999)
+    );
+
+    return success(res, { classInfo: classInfo[0], subjects: subjectList, students });
   } catch (err) {
     next(err);
   }
@@ -201,9 +252,100 @@ exports.publish = async (req, res, next) => {
 };
 
 /**
- * GET /api/reports/analytics?semesterId=
- * Admin analytics dashboard data.
+ * GET /api/reports/all-classes?semesterId=
+ * Admin overview: summary row per class (total students, pass count, avg score, top student).
  */
+exports.getAllClassReports = async (req, res, next) => {
+  try {
+    const { semesterId } = req.query;
+    if (!semesterId) return badRequest(res, 'semesterId required');
+
+    const { rows } = await query(
+      `SELECT
+         c.id                                                                  AS class_id,
+         c.grade || c.section                                                  AS class_name,
+         c.grade,
+         c.section,
+         ay.year_label,
+         u.full_name                                                           AS homeroom_teacher,
+         COUNT(DISTINCT se.student_id)                                         AS total_students,
+         COUNT(DISTINCT rc.student_id)                                         AS reports_generated,
+         COUNT(DISTINCT CASE WHEN rc.status = 'PASS' THEN rc.student_id END)  AS passed,
+         COUNT(DISTINCT CASE WHEN rc.status = 'FAIL' THEN rc.student_id END)  AS failed,
+         ROUND(AVG(DISTINCT rc.average_score), 2)                              AS class_average,
+         MAX(rc.total_score)                                                   AS highest_total,
+         BOOL_OR(rc.is_published)                                              AS is_published
+       FROM classes c
+       JOIN academic_years ay           ON ay.id = c.academic_year_id
+       LEFT JOIN teachers t             ON t.id = c.homeroom_teacher_id
+       LEFT JOIN users u                ON u.id = t.user_id
+       LEFT JOIN student_enrollments se ON se.class_id = c.id AND se.semester_id = $1
+       LEFT JOIN report_cards rc        ON rc.class_id = c.id AND rc.semester_id = $1
+       GROUP BY c.id, c.grade, c.section, ay.year_label, u.full_name
+       ORDER BY c.grade, c.section`,
+      [semesterId]
+    );
+
+    return success(res, rows);
+  } catch (err) {
+    next(err);
+  }
+};
+
+/**
+ * POST /api/reports/fix-marks-class
+ * Admin utility: corrects marks that were saved with wrong class_id.
+ * Finds marks for students enrolled in classId/semesterId but saved under a different class_id,
+ * and updates them to the correct class_id.
+ */
+exports.fixMarksClass = async (req, res, next) => {
+  try {
+    const { classId, semesterId } = req.body;
+
+    // Find all students enrolled in this class/semester
+    // Then find their marks for this semester that have a DIFFERENT class_id
+    // and update those marks to the correct class_id
+    const { rows: fixed } = await query(
+      `UPDATE marks m
+       SET class_id = $1
+       FROM student_enrollments se
+       WHERE se.student_id = m.student_id
+         AND se.class_id   = $1
+         AND se.semester_id = $2
+         AND m.semester_id  = $2
+         AND m.class_id    != $1
+       RETURNING m.id, m.student_id, m.subject_id, m.class_id`,
+      [classId, semesterId]
+    );
+
+    return success(res, {
+      fixed: fixed.length,
+      marks: fixed,
+    }, `Fixed ${fixed.length} mark(s) with incorrect class_id`);
+  } catch (err) {
+    next(err);
+  }
+};
+exports.fixMarksClass = async (req, res, next) => {
+  try {
+    const { classId, semesterId } = req.body;
+    const { rows: fixed } = await query(
+      `UPDATE marks m
+       SET class_id = $1
+       FROM student_enrollments se
+       WHERE se.student_id  = m.student_id
+         AND se.class_id    = $1
+         AND se.semester_id = $2
+         AND m.semester_id  = $2
+         AND m.class_id    != $1
+       RETURNING m.id, m.student_id, m.subject_id`,
+      [classId, semesterId]
+    );
+    return success(res, { fixed: fixed.length, marks: fixed },
+      `Fixed ${fixed.length} mark(s) with incorrect class_id`);
+  } catch (err) { next(err); }
+};
+
 exports.getAnalytics = async (req, res, next) => {
   try {
     const { semesterId } = req.query;

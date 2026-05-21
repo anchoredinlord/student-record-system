@@ -53,4 +53,32 @@ router.post('/submit',
   ctrl.submit
 );
 
+// DELETE /api/marks/:id — delete a single mark (only before submission, admin or entering teacher)
+router.delete('/:id',
+  authorize('admin', 'subject_teacher', 'homeroom_teacher'),
+  param('id').isInt(),
+  validate,
+  async (req, res, next) => {
+    try {
+      const { query: db } = require('../config/db');
+      const { success, notFound, forbidden, badRequest } = require('../utils/apiResponse');
+
+      const { rows } = await db('SELECT * FROM marks WHERE id = $1', [req.params.id]);
+      if (!rows.length) return notFound(res, 'Mark not found');
+      if (rows[0].submitted) return badRequest(res, 'Cannot delete a submitted mark');
+
+      // Subject teachers can only delete marks they entered
+      if (req.user.role === 'subject_teacher') {
+        const { rows: t } = await db('SELECT id FROM teachers WHERE user_id = $1', [req.user.id]);
+        if (!t.length || rows[0].entered_by !== t[0].id) {
+          return forbidden(res, 'You can only delete marks you entered');
+        }
+      }
+
+      await db('DELETE FROM marks WHERE id = $1', [req.params.id]);
+      return success(res, null, 'Mark deleted');
+    } catch (err) { next(err); }
+  }
+);
+
 module.exports = router;

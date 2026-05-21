@@ -25,7 +25,7 @@ exports.getAll = async (req, res, next) => {
       params.push(academicYearId);
       sql += ` AND c.academic_year_id = $${params.length}`;
     }
-    sql += ' GROUP BY c.id, ay.year_label, ay.id, u.full_name, t.id ORDER BY c.grade, c.section';
+    sql += ' GROUP BY c.id, ay.year_label, ay.id, u.full_name, t.id ORDER BY c.grade::int, c.section';
 
     const { rows } = await query(sql, params);
     return success(res, rows);

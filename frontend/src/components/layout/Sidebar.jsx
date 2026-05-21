@@ -15,9 +15,16 @@ const NAV = {
     { to: '/admin/subjects',  icon: BookOpen,         label: 'Subjects' },
     { to: '/admin/reports',   icon: FileBarChart2,    label: 'Reports' },
   ],
+  // Subject teachers see marks entry only.
+  // Homeroom teachers also see Class Report — added dynamically below.
   teacher: [
     { to: '/teacher/dashboard',   icon: LayoutDashboard, label: 'Dashboard' },
     { to: '/teacher/marks-entry', icon: PenLine,         label: 'Enter Marks' },
+  ],
+  homeroom_teacher: [
+    { to: '/teacher/dashboard',    icon: LayoutDashboard, label: 'Dashboard' },
+    { to: '/teacher/marks-entry',  icon: PenLine,         label: 'Enter Marks' },
+    { to: '/teacher/class-report', icon: FileBarChart2,   label: 'Class Report' },
   ],
   student: [
     { to: '/student/dashboard', icon: LayoutDashboard, label: 'Dashboard' },
@@ -27,7 +34,10 @@ const NAV = {
 
 export default function Sidebar({ role }) {
   const { user, logout } = useAuth()
-  const links = NAV[role] || []
+
+  // Use homeroom_teacher nav if the user has that role, otherwise fall back to teacher
+  const navKey = user?.role === 'homeroom_teacher' ? 'homeroom_teacher' : role
+  const links  = NAV[navKey] || []
 
   return (
     <aside className="w-64 bg-indigo-900 text-white flex flex-col shrink-0">

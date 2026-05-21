@@ -13,6 +13,13 @@ router.post('/generate',
   ctrl.generate
 );
 
+// Admin: summary of ALL classes for a semester
+router.get('/all-classes',
+  authorize('admin'),
+  ctrl.getAllClassReports
+);
+
+// Per-class detailed report (admin, homeroom, subject teacher)
 router.get('/class/:classId',
   authorize('admin', 'homeroom_teacher', 'subject_teacher'),
   param('classId').isInt(),
@@ -31,6 +38,14 @@ router.post('/publish',
   [body('classId').isInt(), body('semesterId').isInt()],
   validate,
   ctrl.publish
+);
+
+// Admin utility: fix marks saved with wrong class_id
+router.post('/fix-marks-class',
+  authorize('admin'),
+  [body('classId').isInt(), body('semesterId').isInt()],
+  validate,
+  ctrl.fixMarksClass
 );
 
 router.get('/analytics',
