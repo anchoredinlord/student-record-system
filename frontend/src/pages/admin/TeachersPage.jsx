@@ -159,7 +159,7 @@ export default function TeachersPage() {
   const columns = [
     { key: 'employee_code', label: 'Code' },
     { key: 'full_name',     label: 'Name' },
-    { key: 'email',         label: 'Email' },
+    { key: 'email', label: 'Email' },
     {
       key: 'role', label: 'Role',
       render: r => <Badge label={r.role?.replace(/_/g, ' ')} variant="teacher" />,

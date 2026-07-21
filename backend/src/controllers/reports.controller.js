@@ -362,10 +362,11 @@ exports.getAnalytics = async (req, res, next) => {
         [semesterId]
       ),
       query(
-        `SELECT sub.name, ROUND(AVG(m.score), 2) AS avg_score
-         FROM marks m JOIN subjects sub ON sub.id = m.subject_id
-         WHERE m.semester_id = $1
-         GROUP BY sub.name ORDER BY avg_score DESC`,
+        `SELECT sub.name, COALESCE(ROUND(AVG(m.score), 2), 0) AS avg_score
+         FROM subjects sub
+         LEFT JOIN marks m ON m.subject_id = sub.id AND m.semester_id = $1
+         GROUP BY sub.id, sub.name
+         ORDER BY avg_score DESC`,
         [semesterId]
       ),
       query(

@@ -9,13 +9,14 @@ INSERT INTO roles (name) VALUES
   ('homeroom_teacher'),
   ('student');
 
--- Departments (named after subjects per spec)
+-- Departments
 INSERT INTO departments (name) VALUES
   ('Mathematics'),
   ('English'),
   ('Biology'),
   ('Chemistry'),
-  ('Physics');
+  ('Physics'),
+  ('Social Science');
 
 -- Users — all passwords are bcrypt hash of "Password123!"
 INSERT INTO users (full_name, email, password_hash, role_id) VALUES
